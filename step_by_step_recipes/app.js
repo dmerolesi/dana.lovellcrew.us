@@ -516,7 +516,7 @@ function renderSettings() {
           ${check('highlightWords', 'Highlight each word as it is read', 'Works on most devices, but not all.')}
           ${range('speechRate', 'Speed', 0.5, 1.3, 0.05, fmt.speechRate)}
           <label class="field"><span>Voice</span>
-            <select data-setting="voiceURI">${option('', 'Device default', s.voiceURI)}${voices.map((v) => option(v.voiceURI, v.name, s.voiceURI)).join('')}</select></label>
+            <select data-setting="voiceURI">${option('', 'Best natural voice', s.voiceURI)}${voices.map((v) => option(v.voiceURI, v.label || v.name, s.voiceURI)).join('')}</select></label>
           <button class="btn" data-action="test-voice">🔊 Try the voice</button>
           <p class="hint">Turn the device volume up. The words always stay on the screen too.</p>
         ` : '<p class="hint">This browser cannot read aloud.</p>'}

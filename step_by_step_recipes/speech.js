@@ -1,5 +1,8 @@
 // Reading steps aloud, and (where the browser allows) listening for "next", "back" and "repeat".
 
+// Speaking uses the shared Solar Star voice standard (/voice.js: natural voice first).
+// If that file can't load, the built-in fallback below keeps the app working.
+const voice = await import('/voice.js').catch(() => null);
 const synth = window.speechSynthesis;
 
 export const canSpeak = Boolean(synth);
@@ -8,6 +11,7 @@ export const canListen = Boolean(Recognition);
 
 export function getVoices() {
   if (!synth) return [];
+  if (voice) return voice.listVoices();
   return synth.getVoices().filter((v) => v.lang?.toLowerCase().startsWith((navigator.language || 'en').slice(0, 2)));
 }
 
@@ -29,19 +33,24 @@ export function stopSpeaking() {
 // Speaks text. onWord(charIndex) is called as each word starts, for highlighting.
 export function speak(text, { rate = 0.85, voiceURI = '', onWord, onEnd } = {}) {
   if (!synth || !text) return;
+  const done = () => {
+    setSpeaking(false);
+    onEnd?.();
+  };
+  if (voice) {
+    voice.speak(text, { rate, voiceURI, onWord, onStart: () => setSpeaking(true), onEnd: done });
+    return;
+  }
   synth.cancel();
   const u = new SpeechSynthesisUtterance(text);
   u.rate = rate;
-  const voice = synth.getVoices().find((v) => v.voiceURI === voiceURI);
-  if (voice) u.voice = voice;
+  const v = synth.getVoices().find((x) => x.voiceURI === voiceURI);
+  if (v) u.voice = v;
   u.onboundary = (e) => {
     if (onWord && (e.name === 'word' || e.name === undefined)) onWord(e.charIndex);
   };
   u.onstart = () => setSpeaking(true);
-  u.onend = u.onerror = () => {
-    setSpeaking(false);
-    onEnd?.();
-  };
+  u.onend = u.onerror = done;
   // Safari sometimes ignores speak() right after cancel(); a short pause avoids that.
   setTimeout(() => synth.speak(u), 60);
 }
