@@ -82,7 +82,7 @@ button, .button {
 }
 button:hover, .button:hover { border-color: var(--accent); }
 button:focus-visible, .button:focus-within, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 1px; }
-button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
 button.ghost { background: transparent; }
 button.danger { color: var(--error); border-color: transparent; }
 button:disabled { opacity: 0.6; cursor: progress; }
@@ -244,3 +244,27 @@ summary { cursor: pointer; font-weight: 600; color: var(--label); min-height: va
 .lib-list { max-height: 420px; overflow-y: auto; border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px; margin: 8px 0 12px; }
 .lib-row { margin: 8px 0; }
 .field.grow { flex: 1 1 220px; }
+
+/* ---------- one upload, one paste, one prompt (v3) ---------- */
+.big-btn { display: block; width: 100%; text-align: left; padding: 14px 16px; font-size: 1.1rem; margin: 10px 0; cursor: pointer; }
+.big-btn small { display: block; font-size: 0.88rem; font-weight: 400; opacity: 0.85; margin-top: 2px; }
+.paste-field textarea { min-height: 3em; }
+.paste-row { margin-top: -4px; }
+.linkish { background: none; border: none; padding: 0; min-height: auto; color: var(--accent); text-decoration: underline; cursor: pointer; font: inherit; }
+.added-box { border-left: 5px solid var(--accent); }
+.added-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.added-list li { margin: 4px 0; }
+.added-list li.bad { color: var(--error); }
+dialog#prompt-dlg { background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 14px; max-width: 640px; width: calc(100% - 32px); padding: 20px; }
+dialog#prompt-dlg::backdrop { background: rgba(0, 0, 0, 0.55); }
+.prompt-text { width: 100%; margin: 8px 0 12px; }
+.advanced { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 6px; }
+.plan-bar { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: flex-start; margin-bottom: 16px; }
+.menu { position: relative; margin: 0; }
+.menu > summary { list-style: none; display: inline-flex; }
+.menu > summary::-webkit-details-marker { display: none; }
+.menu-body { position: absolute; z-index: 20; top: calc(100% + 6px); left: 0; min-width: 240px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 10px; display: flex; flex-direction: column; gap: 6px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25); }
+.menu-body .check { margin: 4px 0 0; font-size: 0.92rem; }
+.cook-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { display: inline-flex; gap: 6px; align-items: center; padding: 4px 12px; border-radius: 999px; font-size: 0.9rem; }
+[hidden] { display: none !important; }

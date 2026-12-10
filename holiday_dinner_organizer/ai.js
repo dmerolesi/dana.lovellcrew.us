@@ -43,6 +43,9 @@ function sourceText(recipe, viaApi) {
       ? 'The recipe is in the attached file.'
       : `The recipe is in the file "${recipe.file.name}", which I have attached to this message. Read the full recipe from it.`;
   }
+  if (recipe.sourceType === 'generic') {
+    return 'The recipe is at the link I put at the end of this message, or in the photo or file I attached. Open it and read the full recipe (ingredients and instructions).\n\nRecipe link (if there is one):';
+  }
   return `Here is the recipe:\n<<<\n${recipe.text || recipe.file?.text || ''}\n>>>`;
 }
 
@@ -83,7 +86,8 @@ export function parseAnswer(text) {
   const cleaned = String(text || '').replace(/```(?:json)?/gi, '');
   const start = cleaned.indexOf('{');
   const end = cleaned.lastIndexOf('}');
-  if (start === -1 || end <= start) throw new Error("Couldn't find the recipe data in that answer. Make sure you copied the AI's whole reply.");
+  if (start === -1) throw new Error("Couldn't find the recipe data in that answer. Make sure you copied the AI's whole reply.");
+  if (end <= start) throw new Error("The AI's answer looks cut off. Copy the whole answer, from the first { to the last }, and paste it again.");
   let data;
   try {
     data = JSON.parse(cleaned.slice(start, end + 1));

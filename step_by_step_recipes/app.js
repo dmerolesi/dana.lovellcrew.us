@@ -165,7 +165,7 @@ function renderHome() {
     ? (q ? `<p class="empty">No recipes match “${esc(state.search)}”.</p>` : '')
     : `<div class="empty">
         <p>No recipes yet.</p>
-        ${s.showEditing ? `<button class="btn" data-action="add-sample">Add an example recipe to try</button>` : ''}
+        ${s.showEditing ? `<button class="btn link" data-action="add-sample">Try an example recipe</button>` : ''}
       </div>`;
 
   return `
@@ -387,12 +387,51 @@ function renderQuickTimer() {
 // ----- Editor -----
 
 function blankRecipe() {
-  return { id: newId(), title: '', servings: '', ingredients: [], steps: [''], source: '' };
+  return { id: newId(), title: '', servings: '', ingredients: [], steps: [''], source: '', mode: 'choose' };
+}
+
+const PROMPT = `Read the recipe at the link at the end of this message, or in the photo or file I attached. Reply with ONLY one JSON object: no commentary and no code fences. Use exactly this shape:
+
+{"title": "Herb Roast Chicken", "servings": "4", "ingredients": ["1 whole chicken (4 lb)", "2 tbsp butter, softened"], "steps": ["Heat the oven to 425°F.", "Rub the butter over the chicken.", "Roast for 60 to 70 minutes, until the thickest part of the thigh reads 165°F."]}
+
+Rules:
+- "ingredients": every ingredient once, with its amount, as the recipe gives it.
+- "steps": one short action per step, in order. Write times out in full, like "Bake for 25 minutes" or "Simmer 5 to 7 minutes", so the app can make timers. Include doneness checks.
+- Don't add anything the recipe doesn't say.
+
+Recipe link (if there is one):`;
+
+function renderChooser() {
+  const d = state.draft;
+  return `
+    <header class="topbar"><button class="btn" data-action="cancel-edit">Cancel</button><h1>Add a recipe</h1><span></span></header>
+    <main class="narrow add-chooser">
+      ${d.error ? `<p class="read-note bad" role="alert">✗ ${esc(d.error)}</p>` : ''}
+      <label class="btn big primary file-btn add-big">⬆ Upload a recipe
+        <small>A recipe file, a text file, or a backup. Several at once is fine.</small>
+        <input type="file" id="add-file" accept=".json,.txt,.md,application/json,text/plain" multiple></label>
+      <label class="field"><span>Or paste it here</span>
+        <textarea id="add-paste" rows="3" placeholder="Paste the AI's answer, or the recipe itself"></textarea></label>
+      <div class="action-row" id="paste-row" hidden><button class="btn" data-action="paste-add">Use what I pasted</button></div>
+      <button class="btn big add-big" data-action="show-prompt">✨ Get the AI prompt
+        <small>Have a link or a photo? Copy this prompt into any AI with it, then paste the AI's answer above.</small></button>
+      <div id="prompt-box" hidden>
+        <ol class="prompt-steps">
+          <li>Copy this prompt.</li>
+          <li>Paste it into any AI chat (ChatGPT, Claude, Gemini…). Add the recipe link at the end, or attach a photo.</li>
+          <li>Copy the AI's whole answer and paste it into <b>Or paste it here</b>.</li>
+        </ol>
+        <textarea readonly rows="7" class="prompt-text">${esc(PROMPT)}</textarea>
+        <button class="btn primary" data-action="copy-prompt">Copy prompt</button>
+      </div>
+      <p><button class="btn link" data-action="type-it">Type it in myself instead</button></p>
+    </main>`;
 }
 
 function renderEdit() {
   const d = state.draft;
   const isNew = !findRecipe(d.id);
+  if (isNew && d.mode === 'choose') return renderChooser();
   const steps = d.steps.map((text, i) => {
     const durations = findDurations(text);
     const info = durations.map((x) => `⏱ Timer: ${formatDuration(x.seconds)}${x.checkSeconds ? `, check at ${formatDuration(x.checkSeconds)}` : ''}`).join(' · ');
@@ -413,15 +452,7 @@ function renderEdit() {
     <header class="topbar"><button class="btn" data-action="cancel-edit">Cancel</button><h1>${isNew ? 'Add a recipe' : 'Edit recipe'}</h1>
       <button class="btn primary" data-action="save-recipe">Save</button></header>
     <main class="narrow editor">
-      <details class="import" ${isNew ? 'open' : ''}>
-        <summary>Fill in from a website or pasted text</summary>
-        <label class="field"><span>Recipe web address</span>
-          <input id="import-url" type="url" placeholder="https://…" autocomplete="off" inputmode="url"></label>
-        <button class="btn" data-action="import-url">Get recipe from link</button>
-        <label class="field"><span>Or paste the whole recipe</span>
-          <textarea id="import-text" rows="6" placeholder="Paste the recipe here. Lines under “Ingredients” become the ingredient list and lines under “Directions” become steps."></textarea></label>
-        <button class="btn" data-action="import-text">Fill in from this text</button>
-      </details>
+      ${d.readNote ? `<p class="read-note" role="status">✓ ${esc(d.readNote)}</p>` : ''}
 
       <label class="field"><span>Recipe name</span>
         <input id="f-title" type="text" value="${esc(d.title)}" autocomplete="off"></label>
@@ -539,6 +570,8 @@ function renderSettings() {
         ${check('keepAwake', 'Keep the screen on while cooking')}
       </section>
 
+      <details class="advanced" ${c.mode === 'github' ? '' : ''}>
+        <summary>Advanced: share recipes between devices${c.mode === 'github' ? ' (on)' : ''}</summary>
       <section>
         <h2>Where recipes are kept</h2>
         <label class="check"><input type="radio" name="mode" value="local" ${c.mode === 'local' ? 'checked' : ''}>
@@ -566,13 +599,14 @@ function renderSettings() {
         <button class="btn" data-action="make-link">Make setup link</button>
         <div id="link-out"></div>
       </section>` : ''}
+      </details>
 
       <section>
         <h2>Back up</h2>
         <div class="action-row">
           <button class="btn" data-action="export">Back up recipes to a file</button>
-          <label class="btn file-btn">Load recipes from a file<input type="file" id="import-file" accept="application/json,.json"></label>
         </div>
+        <p class="hint">To load a backup, go to Add a recipe and upload the file.</p>
       </section>
     </main>`;
 }
@@ -656,6 +690,98 @@ function showAlert() {
 
 // ---------- Actions ----------
 
+// ----- One upload box, one paste box -----
+
+function asSteps(list) {
+  return splitLongSteps((list || []).map((x) => cleanLine(typeof x === 'string' ? x : x?.text || '')).filter(Boolean));
+}
+
+function asRecipe(x) {
+  return { id: x.id ? String(x.id) : newId(), title: cleanLine(String(x.title || '')), servings: String(x.servings || ''),
+    ingredients: (x.ingredients || []).map((i) => cleanLine(typeof i === 'string' ? i : [i?.quantity, i?.unit, i?.name].filter(Boolean).join(' '))).filter(Boolean),
+    steps: asSteps(x.steps), source: String(x.source || '') };
+}
+
+function findJson(text) {
+  const t = text.replace(/```(?:json)?/gi, '');
+  const a = t.search(/[[{]/);
+  if (a === -1) return undefined;
+  const close = t[a] === '{' ? '}' : ']';
+  const b = t.lastIndexOf(close);
+  if (b <= a) return null;
+  try { return JSON.parse(t.slice(a, b + 1)); } catch { return null; }
+}
+
+// Several recipes (a backup or a Recipe Library file) are saved straight away.
+async function addMany(list, label) {
+  const incoming = list.filter((x) => x && x.title && Array.isArray(x.steps) && x.steps.length).map(asRecipe);
+  if (!incoming.length) throw new Error(`No recipes found in ${label}.`);
+  if (incoming.length > 25 && !confirm(`${label} has ${incoming.length} recipes. Add all of them?`)) return 0;
+  await changeRecipes((cur) => {
+    const ids = new Set(incoming.map((r) => r.id));
+    return [...cur.filter((r) => !ids.has(r.id)), ...incoming];
+  }, `Add recipes from ${label}`);
+  return incoming.length;
+}
+
+// One recipe fills in the form so it can be checked before saving.
+function fillFromRecipe(r, how) {
+  const d = state.draft;
+  fillDraft(r);
+  d.mode = 'form';
+  d.error = '';
+  const parts = [r.ingredients?.length ? `${r.ingredients.length} ingredient${r.ingredients.length === 1 ? '' : 's'}` : 'no ingredients', `${r.steps.length} step${r.steps.length === 1 ? '' : 's'}`];
+  d.readNote = `${how}: ${r.title || 'a recipe with no name'}, ${parts.join(' and ')}. Check them, then press Save.`;
+  render();
+}
+
+function chooserError(msg) {
+  state.draft.error = msg;
+  render();
+}
+
+async function useText(text, label = 'Pasted') {
+  const t = String(text || '').trim();
+  if (!t) return toast('Paste a recipe first.');
+  if (/^https?:\/\/\S+$/i.test(t)) return chooserError("That's a link. Press Get the AI prompt, give the AI the prompt and the link, then paste its answer here.");
+  const data = /[[{]/.test(t) && /"steps"/.test(t) ? findJson(t) : undefined;
+  if (data === null) return chooserError("The AI's answer looks cut off. Copy the whole answer, from the first { to the last }, and paste it again.");
+  if (data !== undefined) {
+    const list = Array.isArray(data) ? data : Array.isArray(data.recipes) ? data.recipes : [data];
+    if (list.length > 1) {
+      try {
+        const n = await addMany(list, label);
+        if (n) { state.draft = null; go({ name: 'home' }); toast(`Added ${n} recipe${n === 1 ? '' : 's'}.`); }
+      } catch (err) { chooserError(err.message); }
+      return;
+    }
+    const r = asRecipe(list[0] || {});
+    if (!r.steps.length) return chooserError('No steps were found in that. Try again, or press Type it in myself instead.');
+    return fillFromRecipe(r, label === 'Pasted' ? 'Read' : `Read ${label}`);
+  }
+  const parsed = parseRecipeText(t);
+  const steps = splitLongSteps(parsed.steps);
+  if (!steps.length) return chooserError('No steps were found in that. Try again, or press Type it in myself instead.');
+  fillFromRecipe({ ...parsed, steps }, label === 'Pasted' ? 'Read' : `Read ${label}`);
+}
+
+async function useFiles(files) {
+  if (files.length === 1) return useText(await files[0].text(), files[0].name);
+  let total = 0;
+  const bad = [];
+  for (const f of files) {
+    try {
+      const data = findJson(await f.text());
+      if (!data) throw new Error('not a recipe file');
+      const list = Array.isArray(data) ? data : Array.isArray(data.recipes) ? data.recipes : [data];
+      total += await addMany(list, f.name);
+    } catch { bad.push(f.name); }
+  }
+  if (total) { state.draft = null; go({ name: 'home' }); }
+  else if (bad.length) return chooserError(`These couldn't be read: ${bad.join(', ')}. Upload text files one at a time.`);
+  toast(`Added ${total} recipe${total === 1 ? '' : 's'}.${bad.length ? ` Couldn't read: ${bad.join(', ')}.` : ''}`);
+}
+
 const actions = {
   'go-home': () => go({ name: 'home' }),
   'go-settings': () => go({ name: 'settings' }),
@@ -717,6 +843,16 @@ const actions = {
   'step-up': (el) => { readDraftFields(); const i = +el.dataset.i; const s = state.draft.steps; [s[i - 1], s[i]] = [s[i], s[i - 1]]; render(); },
   'step-down': (el) => { readDraftFields(); const i = +el.dataset.i; const s = state.draft.steps; [s[i + 1], s[i]] = [s[i], s[i + 1]]; render(); },
   'split-steps': () => { readDraftFields(); state.draft.steps = splitLongSteps(state.draft.steps); render(); toast('Long steps were split.'); },
+  'type-it': () => { state.draft.mode = 'form'; state.draft.error = ''; render(); },
+  'show-prompt': () => {
+    const box = document.getElementById('prompt-box');
+    box.hidden = !box.hidden;
+    if (!box.hidden) box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  },
+  'copy-prompt': async () => {
+    try { await navigator.clipboard.writeText(PROMPT); toast('Prompt copied. Paste it into your AI chat with the link or photo.'); } catch { toast('Could not copy. Press and hold the prompt to copy it.'); }
+  },
+  'paste-add': () => useText(document.getElementById('add-paste').value),
   'import-text': () => {
     readDraftFields();
     const text = document.getElementById('import-text').value;
@@ -752,6 +888,7 @@ const actions = {
     d.steps = d.steps.map((s) => s.trim()).filter(Boolean);
     if (!d.title) return toast('Give the recipe a name.');
     if (!d.steps.length) return toast('Add at least one step.');
+    delete d.mode; delete d.readNote; delete d.error;
     d.updatedAt = new Date().toISOString();
     el.disabled = true;
     try {
@@ -887,8 +1024,17 @@ document.addEventListener('contextmenu', (e) => {
   }
 });
 
+document.addEventListener('paste', (e) => {
+  if (e.target.id !== 'add-paste') return;
+  const text = e.clipboardData?.getData('text') || '';
+  if (!text.trim()) return;
+  e.preventDefault();
+  useText(text);
+});
+
 document.addEventListener('input', (e) => {
   const el = e.target;
+  if (el.id === 'add-paste') { document.getElementById('paste-row').hidden = !el.value.trim(); return; }
   if (el.id === 'search') {
     state.search = el.value;
     const pos = el.selectionStart;
@@ -926,6 +1072,12 @@ document.addEventListener('change', async (e) => {
   const el = e.target;
   if (el.name === 'mode') document.getElementById('github-fields').hidden = el.value !== 'github';
   if (el.dataset.setting && el.tagName === 'SELECT') render();
+  if (el.id === 'add-file' && el.files.length) {
+    const files = [...el.files];
+    el.value = '';
+    try { await useFiles(files); } catch (err) { chooserError(err.message || 'That file could not be read.'); }
+    return;
+  }
   if (el.id === 'import-file' && el.files[0]) {
     try {
       const incoming = await readRecipeFile(el.files[0]);
@@ -954,6 +1106,38 @@ setInterval(() => {
   if (state.view.name === 'home' && document.visibilityState === 'visible') loadRecipes({ quiet: true });
 }, 3 * 60 * 1000);
 
+// ---------- Recipes sent from the Recipes page or Holiday Dinner ----------
+// They travel in the link's # part (compressed), which never reaches a server.
+
+async function decodeHandoff(code) {
+  const bin = atob(code.replace(/-/g, '+').replace(/_/g, '/'));
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return JSON.parse(await new Response(stream).text());
+}
+
+async function receiveRecipes() {
+  const m = location.hash.match(/^#add=(.+)$/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  let data;
+  try { data = await decodeHandoff(m[1]); } catch { toast('Those recipes could not be opened. The link may have been cut off.'); return; }
+  const incoming = (data?.recipes || []).filter((x) => x && x.title && Array.isArray(x.steps) && x.steps.length)
+    .map((x) => ({ ...asRecipe(x), id: /^(lib|hd)-/.test(String(x.id)) ? String(x.id) : `lib-${x.id}` }));
+  if (!incoming.length) return;
+  if (!state.store.canEdit) { toast('This device can only read recipes, so the new ones could not be added.'); return; }
+  try {
+    await changeRecipes((list) => {
+      const ids = new Set(incoming.map((r) => r.id));
+      return [...list.filter((r) => !ids.has(r.id)), ...incoming];
+    }, 'Add recipes sent from another app');
+  } catch (err) { toast(err.message || 'The recipes could not be saved.'); return; }
+  if (incoming.length === 1) state.view = { name: 'cook', id: incoming[0].id, page: 0 };
+  else state.view = { name: 'home' };
+  render();
+  toast(incoming.length === 1 ? `Added “${incoming[0].title}”.` : `Added ${incoming.length} recipes.`);
+}
+
 // ---------- Start ----------
 
 applySettings();
@@ -962,5 +1146,9 @@ if (join?.owner && join?.repo) state.view = { name: 'join', join };
 const cached = loadCachedRecipes(state.store.label);
 if (cached) state.recipes = sortRecipes(cached.recipes);
 render();
-loadRecipes();
+loadRecipes().then(receiveRecipes);
+window.addEventListener('hashchange', () => receiveRecipes());
 if (getTimers().length) document.dispatchEvent(new Event('visibilitychange'));
+
+// Installable phone app (Chef Luna's copy stays part of Chef Luna)
+if ('serviceWorker' in navigator && !document.querySelector('.chef-back')) navigator.serviceWorker.register('./sw.js').catch(() => {});

@@ -41,7 +41,9 @@ function freshState() {
 
 let state = load();
 let apiKey = readKey();
-const ui = { tab: 'kitchen', planTab: 'steps', day: null, busy: {}, plan: null, lib: null };
+const ui = { tab: 'kitchen', planTab: 'steps', day: null, busy: {}, plan: null, lib: null, added: null };
+// Step by Step Recipes sits next to this app on the same site.
+const SBS_URL = '../step_by_step_recipes/';
 
 // ---------- storage (browser only; wrapped because private windows can block it) ----------
 
@@ -158,8 +160,24 @@ function renderKitchen() {
         <span><b>Do make-ahead steps the day before</b><br><span class="hint">Steps that keep for a day (chopping, assembling, thawing) move to the day before so the big day is calmer.</span></span></label>
       <label class="check"><input type="checkbox" data-setting="aiSuggestions" ${s.aiSuggestions ? 'checked' : ''}>
         <span><b>Let AI suggest changes</b><br><span class="hint">The AI can suggest safe swaps, like baking at a lower temperature for longer so two dishes can share the oven, or using the air fryer instead. You'll see every suggestion in the plan. This applies to recipes read after you turn it on.</span></span></label>
+      ${apiBox()}
     </div>
     <div class="next-row"><button class="primary" data-goto="recipes">Next: add recipes →</button></div>`;
+}
+
+function apiBox() {
+  const s = state.settings;
+  const api = s.aiMode === 'api';
+  return `<details class="advanced" ${api ? 'open' : ''}><summary>Advanced: read recipes with my own Anthropic API key</summary>
+    <label class="check"><input type="checkbox" data-setting="aiMode" data-on="api" data-off="prompt" ${api ? 'checked' : ''}>
+      <span><b>Use my API key</b><br><span class="hint">One click per recipe instead of copying and pasting. Costs a few cents each, billed to you.</span></span></label>
+    ${api ? `<label class="field">Anthropic API key
+        <input type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(apiKey)}" data-key="1"></label>
+      <label class="field">Model
+        <select data-setting="model">${MODELS.map((m) => `<option value="${m.id}" ${s.model === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></label>
+      <label class="check"><input type="checkbox" data-setting="rememberKey" ${s.rememberKey ? 'checked' : ''}><span>Remember the key on this device</span></label>
+      <p class="hint">Your key goes straight from this browser to Anthropic. It isn't sent anywhere else and isn't included in share links. Get a key at <a href="https://console.anthropic.com/" target="_blank" rel="noopener">console.anthropic.com</a>.</p>` : ''}
+  </details>`;
 }
 
 function recipeSummary(r) {
@@ -182,12 +200,13 @@ function sourceEditor(r) {
 function readControls(r) {
   const s = state.settings;
   if (s.aiMode === 'api') {
-    if (!apiKey) return '<p class="hint warn">Add your API key above to read recipes with Claude.</p>';
+    if (!apiKey) return '<p class="hint warn">Add your API key on the Kitchen tab (Advanced) to read recipes with Claude.</p>';
     return `<button class="primary" data-action="read-api" data-id="${r.id}" ${ui.busy[r.id] ? 'disabled' : ''}>${ui.busy[r.id] ? '<span class="spinner"></span> Reading…' : 'Read with Claude'}</button>`;
   }
   const attach = r.sourceType === 'file' && r.file?.kind !== 'text';
-  return `<ol class="ai-steps">
-      <li><button data-action="copy-prompt" data-id="${r.id}">Copy AI prompt</button>
+  return `<p class="hint"><b>One more step:</b> the planner needs this recipe in its own format.</p>
+    <ol class="ai-steps">
+      <li><button data-action="copy-prompt" data-id="${r.id}">Copy this recipe's AI prompt</button>
         <span class="hint">Paste it into any AI chat (ChatGPT, Claude, Gemini, Copilot…).${attach ? ` <b>Attach ${esc(r.file.name)} in that chat too.</b>` : ''}${r.sourceType === 'url' ? ' Use an AI that can open links.' : ''}</span></li>
       <li><label class="field">Paste the AI's whole answer here
         <textarea rows="4" placeholder="{ &quot;title&quot;: … }" data-recipe="${r.id}" data-prop="answer">${esc(r.answer || '')}</textarea></label>
@@ -205,6 +224,7 @@ function recipeCard(r, i) {
       <header class="recipe-head"><span class="dot"></span><h3>${esc(r.parsed.title)}</h3>
         <button class="ghost danger" data-action="remove" data-id="${r.id}" aria-label="Remove ${esc(r.parsed.title)}">Remove</button></header>
       <p class="hint">${esc(recipeSummary(r))}</p>
+      <div class="row"><button class="ghost" data-action="cook-sbs" data-id="${r.id}">👩‍🍳 Cook this step by step</button></div>
       ${eat}
       ${r.parsed.notes.length ? `<ul class="notes">${r.parsed.notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
       ${suggested.length ? `<p class="hint"><b>AI suggestions${state.settings.aiSuggestions ? '' : ' (off on the Kitchen tab)'}:</b> ${suggested.map(esc).join(' ')}</p>` : ''}
@@ -293,44 +313,33 @@ function refreshLibrary() {
   if (btn) { const n = ui.lib.picked.size; btn.disabled = !n; btn.textContent = `Add ${n} recipe${n === 1 ? '' : 's'}`; }
 }
 
+function addedBox() {
+  if (!ui.added?.length) return '';
+  return `<div class="card added-box" role="status">
+    <header class="recipe-head"><h2>Just added</h2><button class="ghost" data-action="added-close">OK</button></header>
+    <ul class="added-list">${ui.added.map((a) => `<li class="${a.ok ? 'ok' : 'bad'}">${a.ok ? '✓' : '✗'} ${esc(a.text)}</li>`).join('')}</ul>
+  </div>`;
+}
+
 function renderRecipes() {
-  const s = state.settings;
-  const api = s.aiMode === 'api';
+  const empty = !state.recipes.length;
   $('#tab-recipes').innerHTML = `
-    <div class="card">
-      <h2>How should recipes be read?</h2>
-      <p class="hint">An AI turns each recipe into steps, times and a shopping list. Pick how:</p>
-      <div class="choice-row">
-        <label class="choice"><input type="radio" name="aiMode" value="prompt" data-setting="aiMode" ${api ? '' : 'checked'}>
-          <span><b>Copy a prompt into any AI</b><br><span class="hint">Free with most AI chats. You copy, paste, and paste back.</span></span></label>
-        <label class="choice"><input type="radio" name="aiMode" value="api" data-setting="aiMode" ${api ? 'checked' : ''}>
-          <span><b>Use my Anthropic API key</b><br><span class="hint">One click per recipe. Costs a few cents each, billed to you.</span></span></label>
-      </div>
-      ${api ? `<div class="api-box">
-        <label class="field">Anthropic API key
-          <input type="password" autocomplete="off" placeholder="sk-ant-…" value="${esc(apiKey)}" data-key="1"></label>
-        <label class="field">Model
-          <select data-setting="model">${MODELS.map((m) => `<option value="${m.id}" ${s.model === m.id ? 'selected' : ''}>${esc(m.label)}</option>`).join('')}</select></label>
-        <label class="check"><input type="checkbox" data-setting="rememberKey" ${s.rememberKey ? 'checked' : ''}><span>Remember the key on this device</span></label>
-        <p class="hint">Your key goes straight from this browser to Anthropic. It isn't sent anywhere else and isn't included in share links. Get a key at <a href="https://console.anthropic.com/" target="_blank" rel="noopener">console.anthropic.com</a>.</p>
-      </div>` : ''}
-    </div>
-
-    <div class="recipe-list">${state.recipes.map(recipeCard).join('') || '<p class="empty">No recipes yet. Add one below, or load the example meal to see how it works.</p>'}</div>
-
+    <div class="recipe-list">${state.recipes.map(recipeCard).join('')}</div>
+    ${addedBox()}
     <div class="card add-card">
       <h2>Add a recipe</h2>
-      <div class="row">
-        <button data-action="add" data-type="text">＋ Paste text</button>
-        <button data-action="add" data-type="url">＋ Link</button>
-        <label class="button">＋ Upload file<input type="file" accept=".txt,.md,.pdf,.json,application/json,image/*" multiple hidden data-upload="1"></label>
-        <label class="button">＋ From my Recipe Library<input type="file" accept="application/json,.json" hidden data-library="1"></label>
-        <button class="ghost" data-action="sample">Load example meal</button>
-      </div>
-      <p class="hint">Files can be text, PDF, a photo of a recipe card, or a recipe .json file (already read; no AI step needed). A Recipe Library file (recipes.json) lets you tick the recipes you want; it stays on this device.</p>
+      <label class="button big-btn primary" tabindex="0">⬆ Upload a recipe
+        <small>Photo, PDF, text or a recipe file. Pick several at once.</small>
+        <input type="file" accept=".txt,.md,.pdf,.json,application/json,text/plain,image/*" multiple hidden data-upload="1"></label>
+      <label class="field paste-field">Or paste it here
+        <textarea rows="2" placeholder="Paste the AI's answer, or the recipe itself" data-paste="1"></textarea></label>
+      <div class="row paste-row" hidden><button data-action="paste-add">Add what I pasted</button></div>
+      <button class="big-btn" data-action="show-prompt">✨ Get the AI prompt
+        <small>Have a link or a photo? Copy this prompt into any AI with it, then paste the AI's answer above.</small></button>
+      ${empty ? '<p><button class="linkish" data-action="sample">Try the example meal</button></p>' : ''}
     </div>
     ${libraryPicker()}
-    <div class="next-row"><button class="primary" data-goto="plan">See the plan →</button></div>`;
+    ${empty ? '' : '<div class="next-row"><button class="primary" data-goto="plan">See the plan →</button></div>'}`;
 }
 
 // ---------- plan tab ----------
@@ -356,7 +365,8 @@ function renderPlan() {
   if (!ready.length) {
     $('#tab-plan').innerHTML = `<div class="card empty-plan"><h2>Nothing to plan yet</h2>
       <p>Add at least one recipe and have it read, and your plan will show up here.</p>
-      <div class="row"><button class="primary" data-goto="recipes">Add recipes</button><button class="ghost" data-action="sample">Load example meal</button></div></div>`;
+      <div class="row"><button class="primary" data-goto="recipes">Add recipes</button></div>
+      ${state.recipes.length ? '' : '<p><button class="linkish" data-action="sample">Try the example meal</button></p>'}</div>`;
     return;
   }
   const plan = getPlan();
@@ -364,13 +374,17 @@ function renderPlan() {
   const waiting = state.recipes.length - ready.length;
   const tabs = [['steps', 'Steps'], ['timeline', 'Timeline'], ['grocery', 'Groceries'], ['tools', 'Tools']];
   $('#tab-plan').innerHTML = `
-    <div class="card toolbar">
-      <div class="row">
-        <button data-action="print">🖨 Print</button>
-        <button data-action="pdf" ${ui.busy.pdf ? 'disabled' : ''}>${ui.busy.pdf ? '<span class="spinner"></span> ' : ''}Download PDF</button>
-        <button data-action="docx" ${ui.busy.docx ? 'disabled' : ''}>${ui.busy.docx ? '<span class="spinner"></span> ' : ''}Download Word (.docx)</button>
-      </div>
-      <label class="check"><input type="checkbox" data-setting="pagePerSection" ${state.settings.pagePerSection ? 'checked' : ''}><span>Put each section on its own page</span></label>
+    <div class="plan-bar">
+      <details class="menu" ${ui.menuOpen || ui.busy.pdf || ui.busy.docx ? 'open' : ''}>
+        <summary class="button">🖨 Print or save ▾</summary>
+        <div class="menu-body">
+          <button data-action="print">Print</button>
+          <button data-action="pdf" ${ui.busy.pdf ? 'disabled' : ''}>${ui.busy.pdf ? '<span class="spinner"></span> ' : ''}Save as PDF</button>
+          <button data-action="docx" ${ui.busy.docx ? 'disabled' : ''}>${ui.busy.docx ? '<span class="spinner"></span> ' : ''}Save as Word (.docx)</button>
+          <label class="check"><input type="checkbox" data-setting="pagePerSection" ${state.settings.pagePerSection ? 'checked' : ''}><span>Each section on its own page</span></label>
+        </div>
+      </details>
+      <div class="cook-chips"><span class="hint">Cook step by step:</span>${ready.map((r) => `<button class="chip" data-action="cook-sbs" data-id="${r.id}" style="--rc:${recipeColor(r.id)}"><span class="dot"></span>${esc(r.parsed.title)}</button>`).join('')}</div>
     </div>
     ${waiting ? `<p class="notice">${waiting} recipe${waiting > 1 ? 's haven\'t' : ' hasn\'t'} been read yet, so ${waiting > 1 ? 'they\'re' : 'it\'s'} not in this plan.</p>` : ''}
     ${plan.warnings.length ? `<div class="notice warn"><b>Heads up</b><ul>${plan.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></div>` : ''}
@@ -483,6 +497,108 @@ function groceryHtml(plan) {
 function toolsHtml(plan) {
   return `<div class="card"><p class="hint">Everything the recipes call for. Pull it out before you start.</p>
     <ul class="checklist">${plan.tools.map((t) => `<li><label><input type="checkbox"><span><b>${esc(t.name)}</b> <span class="hint">${esc(t.recipes.join(', '))}</span></span></label></li>`).join('')}</ul></div>`;
+}
+
+// ---------- one upload box, one paste box, one prompt ----------
+
+function genericPrompt() {
+  return buildPrompt({ sourceType: 'generic' }, state);
+}
+
+function showPrompt() {
+  let dlg = $('#prompt-dlg');
+  if (!dlg) {
+    dlg = document.createElement('dialog');
+    dlg.id = 'prompt-dlg';
+    document.body.append(dlg);
+  }
+  dlg.innerHTML = `<h2>Turn a link or photo into a recipe</h2>
+    <ol class="ai-steps">
+      <li>Copy this prompt.</li>
+      <li>Paste it into any AI chat (ChatGPT, Claude, Gemini…). Add the recipe link at the end, or attach a photo or PDF of it.</li>
+      <li>Copy the AI's whole answer and paste it into <b>Or paste it here</b>.</li>
+    </ol>
+    <textarea readonly rows="8" class="mono prompt-text">${esc(genericPrompt())}</textarea>
+    <div class="row"><button class="primary" data-action="copy-generic">Copy prompt</button><button class="ghost" data-action="close-prompt">Close</button></div>`;
+  dlg.showModal();
+}
+
+function summaryLine(parsed) {
+  return `${parsed.title}: ready (${parsed.ingredients.length} ingredients, ${parsed.steps.length} steps)`;
+}
+
+// Text that was pasted or uploaded: the AI's answer goes straight in; a plain recipe waits for its AI step.
+function addFromText(text, label) {
+  const t = String(text || '').trim();
+  if (!t) return null;
+  if (/^https?:\/\/\S+$/i.test(t)) {
+    return { ok: false, text: "That's a link. Press Get the AI prompt, give the AI the prompt and the link, then paste its answer here." };
+  }
+  const looksLikeData = /[{[]/.test(t) && /"steps"/.test(t);
+  if (looksLikeData) {
+    try {
+      const parsed = parseAnswer(t);
+      addRecipe('text', { parsed });
+      return { ok: true, text: summaryLine(parsed) };
+    } catch (err) {
+      return { ok: false, text: `${label ? label + ': ' : ''}${err.message}` };
+    }
+  }
+  if (t.length < 20) return { ok: false, text: 'That was too short to be a recipe. Paste the whole recipe or the whole AI answer.' };
+  addRecipe('text', { text: t });
+  return { ok: true, text: `${label || firstLine(t)}: added. It needs one more step (see the recipe card).` };
+}
+
+function firstLine(t) { return t.split('\n')[0].slice(0, 60); }
+
+async function addFiles(files) {
+  const out = [];
+  for (const f of files) {
+    try {
+      if (f.type === 'application/json' || /\.json$/i.test(f.name)) {
+        const before = state.recipes.length;
+        const n = await addJsonFile(f);
+        if (n === 'library') out.push({ ok: true, text: `${f.name} is a Recipe Library: tick the recipes you want below.` });
+        else state.recipes.slice(before).forEach((r) => out.push({ ok: true, text: summaryLine(r.parsed) }));
+        continue;
+      }
+      const file = await readFile(f);
+      if (file.kind === 'text') {
+        out.push(addFromText(file.text, f.name) || { ok: false, text: `${f.name} is empty.` });
+        continue;
+      }
+      addRecipe('file', { file });
+      out.push({ ok: true, text: `${f.name}: added. It needs one more step (see the recipe card).` });
+    } catch (err) {
+      out.push({ ok: false, text: err.message || `${f.name} couldn't be read.` });
+    }
+  }
+  return out;
+}
+
+function showAdded(list) {
+  ui.added = list.filter(Boolean);
+  render();
+  $('.added-box')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function pastePasted(text) {
+  const res = addFromText(text);
+  if (res) showAdded([res]);
+}
+
+// Holiday Dinner → Step by Step: the recipe travels in the link's # part, which never reaches a server.
+function ingredientLine(i) {
+  const qty = i.quantity != null ? String(Math.round(i.quantity * 100) / 100) : '';
+  return [qty, i.unit, i.name].filter(Boolean).join(' ') + (i.note ? ` (${i.note})` : '');
+}
+
+async function cookStepByStep(r) {
+  const p = r.parsed;
+  const recipe = { id: `hd-${r.id}`, title: p.title, servings: p.servings ? String(p.servings) : '',
+    ingredients: p.ingredients.map(ingredientLine), steps: p.steps.map((x) => x.text).filter(Boolean), source: r.url || '' };
+  const code = await encodeShare({ v: 1, recipes: [recipe] });
+  window.open(`${SBS_URL}#add=${code}`, '_blank', 'noopener');
 }
 
 // ---------- actions ----------
@@ -711,6 +827,26 @@ document.addEventListener('click', async (e) => {
     case 'print': case 'pdf': case 'docx':
       exportAs(el.dataset.action);
       break;
+    case 'show-prompt':
+      showPrompt();
+      break;
+    case 'copy-generic':
+      await copyText(genericPrompt(), 'Prompt copied. Paste it into your AI chat with the link or photo.');
+      break;
+    case 'close-prompt':
+      $('#prompt-dlg')?.close();
+      break;
+    case 'paste-add': {
+      const ta = $('[data-paste]');
+      pastePasted(ta?.value);
+      break;
+    }
+    case 'added-close':
+      ui.added = null; renderRecipes();
+      break;
+    case 'cook-sbs':
+      if (r?.parsed) cookStepByStep(r).catch((err) => toast(`Couldn't open Step by Step: ${err.message}`, true));
+      break;
     case 'copy-list': {
       const plan = ui.plan;
       const text = CATEGORIES.map((cat) => {
@@ -732,6 +868,7 @@ document.addEventListener('input', (e) => {
   if (t.id === 'plan-title') { state.title = t.value; save(); return; }
   if (t.dataset.key) { apiKey = t.value.trim(); writeKey(); return; }
   if (t.dataset.libsearch) { ui.lib.query = t.value; refreshLibrary(); return; }
+  if (t.dataset.paste) { const row = $('.paste-row'); if (row) row.hidden = !t.value.trim(); return; }
   if (t.dataset.recipe && ['text', 'url', 'answer'].includes(t.dataset.prop)) {
     findRecipe(t.dataset.recipe)[t.dataset.prop] = t.value;
     save();
@@ -771,15 +908,15 @@ document.addEventListener('change', async (e) => {
   if (t.dataset.setting) {
     const k = t.dataset.setting;
     const s = state.settings;
-    if (t.type === 'checkbox') s[k] = t.checked;
+    if (t.type === 'checkbox' && t.dataset.on) s[k] = t.checked ? t.dataset.on : t.dataset.off;
+    else if (t.type === 'checkbox') s[k] = t.checked;
     else if (t.type === 'number') s[k] = Number(t.value) || 0;
     else s[k] = t.value;
     if (k === 'tempUnit') s.tempTolerance = s.tempUnit === 'C' ? 15 : 25;
     if (k === 'rememberKey') writeKey();
     save();
-    if (ui.tab === 'kitchen' && ['tempUnit'].includes(k)) renderKitchen();
-    if (ui.tab === 'recipes' && ['aiMode'].includes(k)) renderRecipes();
-    if (ui.tab === 'plan') renderPlan();
+    if (ui.tab === 'kitchen' && ['tempUnit', 'aiMode'].includes(k)) renderKitchen();
+    if (ui.tab === 'plan') { ui.menuOpen = k === 'pagePerSection'; renderPlan(); ui.menuOpen = false; }
     return;
   }
 
@@ -800,24 +937,31 @@ document.addEventListener('change', async (e) => {
 
   if (t.dataset.upload) {
     const files = [...t.files];
-    for (const f of files) {
-      try {
-        if (f.type === 'application/json' || /\.json$/i.test(f.name)) {
-          const n = await addJsonFile(f);
-          toast(n === 'library' ? `${f.name} is a Recipe Library: tick the recipes you want below.` : `Added ${n} recipe${n === 1 ? '' : 's'} from ${f.name}.`);
-          continue;
-        }
-        const file = await readFile(f);
-        addRecipe('file', { file });
-      } catch (err) {
-        toast(err.message, true);
-      }
-    }
-    render();
+    t.value = '';
+    showAdded(await addFiles(files));
   }
 });
 
-window.addEventListener('hashchange', () => openSharedLink().then(render));
+// Paste: into the paste box, or anywhere on the Recipes tab that isn't a text field.
+document.addEventListener('paste', async (e) => {
+  if (ui.tab !== 'recipes') return;
+  const box = e.target.closest?.('[data-paste]');
+  const inField = e.target.matches?.('input, textarea, select, [contenteditable]');
+  if (inField && !box) return;
+  const files = [...(e.clipboardData?.files || [])];
+  if (files.length) { e.preventDefault(); showAdded(await addFiles(files)); return; }
+  const text = e.clipboardData?.getData('text') || '';
+  if (!text.trim()) return;
+  e.preventDefault();
+  pastePasted(text);
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && e.target.closest?.('.add-card') && e.target.matches?.('label.button')) {
+    e.preventDefault(); e.target.querySelector('input[type=file]')?.click();
+  }
+});
+
+window.addEventListener('hashchange', () => openSharedLink().then(receiveFromLibrary).then(render));
 
 // Data shape for future pantry and grocery-cart connectors.
 window.holidayDinner = {
@@ -825,6 +969,24 @@ window.holidayDinner = {
   markHave: (names) => { names.forEach((n) => { state.have[groceryKey(n)] = true; }); save(); render(); },
 };
 
+// Recipes sent from the family Recipes page (lovellcrew.us/recipes) arrive in the link's # part.
+async function receiveFromLibrary() {
+  const m = location.hash.match(/^#add=(.+)$/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname);
+  let data;
+  try { data = await decodeShare(m[1]); } catch { toast("Those recipes couldn't be opened. The link may have been cut off.", true); return; }
+  const list = Array.isArray(data?.recipes) ? data.recipes : [];
+  const have = new Set(state.recipes.map((r) => r.libId).filter(Boolean));
+  const fresh = list.filter((x) => x && x.title && Array.isArray(x.steps) && !have.has(x.id));
+  fresh.forEach((x) => addRecipe('text', { text: libraryText({ ...x, ingredients: x.ingredients || [] }), url: x.source || '', libId: x.id }));
+  ui.tab = 'recipes';
+  const skipped = list.length - fresh.length;
+  ui.added = [...fresh.map((x) => ({ ok: true, text: `${x.title}: added. It needs one more step (see the recipe card).` })),
+    ...(skipped ? [{ ok: true, text: `${skipped} already here, skipped.` }] : [])];
+}
+
 await openSharedLink();
 if (state.recipes.some((r) => r.parsed) && ui.tab === 'kitchen') ui.tab = 'plan';
+await receiveFromLibrary();
 render();

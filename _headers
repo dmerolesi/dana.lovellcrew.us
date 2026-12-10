@@ -10,3 +10,10 @@
   Permissions-Policy: camera=(), geolocation=(), payment=(), usb=(), microphone=(self), screen-wake-lock=(self)
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   Cross-Origin-Opener-Policy: same-origin
+
+# Phone app files: always check for a new version, and serve the install file with the right type
+/step_by_step_recipes/sw.js
+  Cache-Control: no-cache
+
+/step_by_step_recipes/manifest.webmanifest
+  Content-Type: application/manifest+json
