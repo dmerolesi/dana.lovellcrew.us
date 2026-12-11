@@ -59,7 +59,8 @@
   --letter: 0em;
   --word: 0em;
   --line: 1.5;
-  --ui-size: clamp(20px, 1.6vw + 12px, 26px);
+  --ui-scale: 1;
+  --ui-size: calc(clamp(20px, 1.6vw + 12px, 26px) * var(--ui-scale));
   --gutter: clamp(16px, 3vw, 40px);
   --radius: 14px;
 }
@@ -203,6 +204,9 @@ main.cook { display: flex; flex-direction: column; padding-top: 1em; }
 .progress span { display: block; height: 100%; background: var(--accent); transition: width 0.3s; }
 .step-heading { color: var(--muted); font-size: 1.1em; margin: 0.8em 0 0.3em; }
 .step-heading:focus { outline: none; }
+.step-head { margin-top: 0.5em; display: flex; align-items: center; justify-content: space-between; gap: 0.6em; }
+.size-btns { display: flex; gap: 0.4em; flex: none; }
+.size-btns .btn { min-width: 52px; }
 .step-text {
   font-size: var(--step-size);
   line-height: var(--line);

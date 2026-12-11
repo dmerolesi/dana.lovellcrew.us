@@ -1,7 +1,7 @@
 // Kitchen timers. They keep their end time, so a timer survives the page reloading.
 // Each timer can also give a "check it now" alert at the short end of a range.
 
-import { loadTimers, saveTimers, newId } from './storage.js';
+import { loadTimers, saveTimers, newId } from './storage.js?v=2';
 
 let timers = loadTimers();
 let listeners = [];

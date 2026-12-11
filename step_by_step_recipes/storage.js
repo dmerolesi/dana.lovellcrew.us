@@ -28,11 +28,15 @@ function writeJSON(key, value) {
   }
 }
 
+// Phones start with smaller text than tablets and TVs. A size the cook has saved always wins.
+const PHONE = Math.min(window.innerWidth, window.innerHeight, screen.width, screen.height) < 600;
+
 export const DEFAULT_SETTINGS = {
   cookName: '',
   theme: 'dark',
   font: 'atkinson',
-  textSize: 48,
+  textSize: PHONE ? 28 : 48,
+  uiScale: PHONE ? 85 : 100,
   letterSpacing: 0,
   wordSpacing: 0,
   lineHeight: 1.5,

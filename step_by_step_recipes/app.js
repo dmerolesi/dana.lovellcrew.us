@@ -2,7 +2,7 @@ import {
   loadSettings, saveSettings, DEFAULT_SETTINGS, loadStorageConfig, saveStorageConfig, DEFAULT_STORAGE,
   makeStore, loadCachedRecipes, cacheRecipes, loadProgress, saveProgress, newId,
   exportRecipes, readRecipeFile, makeSetupLink, readSetupLink,
-} from './storage.js';
+} from './storage.js?v=2';
 import { findDurations, formatDuration, parseQuickTimer, parseRecipeText, splitLongSteps, cleanLine } from './parse.js';
 import { canSpeak, canListen, speak, stopSpeaking, getVoices, onVoicesChanged, onSpeakingChange, startListening } from './speech.js';
 import { getTimers, addTimer, removeTimer, remaining, onTimersChange, onTimerAlert, unlockSound, startChime, stopChime } from './timers.js';
@@ -55,11 +55,17 @@ function applySettings() {
   root.dataset.theme = s.theme;
   root.style.setProperty('--font', FONTS[s.font]?.css || FONTS.atkinson.css);
   root.style.setProperty('--step-size', `${s.textSize}px`);
+  root.style.setProperty('--ui-scale', (s.uiScale || 100) / 100);
   root.style.setProperty('--letter', `${s.letterSpacing}em`);
   root.style.setProperty('--word', `${s.wordSpacing}em`);
   root.style.setProperty('--line', s.lineHeight);
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', getComputedStyle(root).getPropertyValue('--bg').trim());
 }
+
+const TEXT_MIN = 16;
+const TEXT_MAX = 96;
+// The A− and A+ buttons in cook mode. No redraw, so reading aloud and the cook's place carry on.
+const stepTextSize = (by) => updateSetting('textSize', Math.max(TEXT_MIN, Math.min(TEXT_MAX, state.settings.textSize + by)));
 
 function updateSetting(key, value) {
   state.settings[key] = value;
@@ -261,7 +267,13 @@ function renderCook() {
     ${timersStrip()}
     <main class="cook">
       <div class="progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Progress"><span style="width:${pct}%"></span></div>
-      <h2 class="step-heading" tabindex="-1" id="step-heading">${heading}</h2>
+      <div class="step-head">
+        <h2 class="step-heading" tabindex="-1" id="step-heading">${heading}</h2>
+        <div class="size-btns" role="group" aria-label="Text size">
+          <button class="btn small" data-action="text-smaller" aria-label="Smaller text">A−</button>
+          <button class="btn small" data-action="text-bigger" aria-label="Bigger text">A+</button>
+        </div>
+      </div>
       <div class="step-body" aria-live="polite">${body}</div>
     </main>
     <nav class="cook-nav" aria-label="Step controls">
@@ -513,6 +525,7 @@ function range(key, label, min, max, step, format) {
 
 const fmt = {
   textSize: (v) => `${v}`,
+  uiScale: (v) => `${v}%`,
   letterSpacing: (v) => (+v === 0 ? 'normal' : `+${Math.round(v * 100)}%`),
   wordSpacing: (v) => (+v === 0 ? 'normal' : `+${Math.round(v * 100)}%`),
   lineHeight: (v) => `${(+v).toFixed(1)}×`,
@@ -533,7 +546,8 @@ function renderSettings() {
           <select data-setting="theme">${Object.entries(THEMES).map(([k, l]) => option(k, l, s.theme)).join('')}</select></label>
         <label class="field"><span>Font</span>
           <select data-setting="font">${Object.entries(FONTS).map(([k, f]) => option(k, f.label, s.font)).join('')}</select></label>
-        ${range('textSize', 'Step text size', 24, 96, 2, fmt.textSize)}
+        ${range('textSize', 'Recipe text size', TEXT_MIN, TEXT_MAX, 2, fmt.textSize)}
+        ${range('uiScale', 'Buttons and menus size', 70, 130, 5, fmt.uiScale)}
         ${range('letterSpacing', 'Space between letters', 0, 0.3, 0.02, fmt.letterSpacing)}
         ${range('wordSpacing', 'Space between words', 0, 0.6, 0.05, fmt.wordSpacing)}
         ${range('lineHeight', 'Space between lines', 1.3, 2.4, 0.1, fmt.lineHeight)}
@@ -797,6 +811,8 @@ const actions = {
     render();
     if (state.settings.autoRead) readCurrentPage();
   },
+  'text-smaller': () => stepTextSize(-4),
+  'text-bigger': () => stepTextSize(4),
   'cook-next': () => cookGoto(state.view.page + 1),
   'cook-back': () => cookGoto(state.view.page - 1),
   'cook-read': () => readCurrentPage(),
@@ -923,7 +939,7 @@ const actions = {
   },
 
   'reset-look': () => {
-    for (const k of ['textSize', 'letterSpacing', 'wordSpacing', 'lineHeight']) state.settings[k] = DEFAULT_SETTINGS[k];
+    for (const k of ['textSize', 'uiScale', 'letterSpacing', 'wordSpacing', 'lineHeight']) state.settings[k] = DEFAULT_SETTINGS[k];
     saveSettings(state.settings);
     applySettings();
     render();
