@@ -159,12 +159,32 @@ async function overLimit(request) {
   return 0;
 }
 
+// ---------- Turnstile: Cloudflare's free check that a person, not a bot, is asking ----------
+// The page sends a one-time pass in the X-Turnstile-Token header; we ask Cloudflare if it's real.
+// The secret lives in the Pages secret TURNSTILE_SECRET (never in this file).
+async function isHuman(request, env) {
+  const token = request.headers.get('X-Turnstile-Token');
+  if (!token || !env || !env.TURNSTILE_SECRET) return false;
+  const form = new FormData();
+  form.append('secret', env.TURNSTILE_SECRET);
+  form.append('response', token);
+  const ip = request.headers.get('CF-Connecting-IP');
+  if (ip) form.append('remoteip', ip);
+  try {
+    const r = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', { method: 'POST', body: form });
+    return (await r.json()).success === true;
+  } catch {
+    return false;
+  }
+}
+
 // ---------- the endpoint ----------
-export async function onRequestGet({ request, waitUntil }) {
+export async function onRequestGet({ request, env, waitUntil }) {
   const target = new URL(request.url).searchParams.get('url');
   let u;
   try { u = new URL(target); } catch { return json({ error: 'That is not a website address.' }, 400); }
   if (!/^https?:$/.test(u.protocol) || !isPublicName(u.hostname)) return json({ error: 'Only public websites can be read.' }, 400);
+  if (!(await isHuman(request, env))) return json({ error: "We couldn't confirm you're a person. Please try again." }, 403);
 
   // Same site asked recently? Answer from memory (doesn't count against the limit).
   const cache = typeof caches !== 'undefined' && caches.default;

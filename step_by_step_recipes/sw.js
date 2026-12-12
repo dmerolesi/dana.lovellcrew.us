@@ -1,6 +1,6 @@
 /* Step by Step offline helper. Keeps the app's own files, so a saved recipe can be cooked with no internet.
    Newest copy first; the saved copy is used only with no connection. */
-const CACHE = "step-by-step-2";   // raise the number whenever the icons or file list change
+const CACHE = "step-by-step-3";   // raise the number whenever the icons or file list change
 const SHELL = ["./", "app.js", "parse.js", "sample.js", "speech.js", "storage.js", "timers.js", "styles.css", "img/app-192.png", "/solar-star.css", "/voice.js"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "no-cache" })))).then(() => self.skipWaiting())); });
 self.addEventListener("activate", (e) => {

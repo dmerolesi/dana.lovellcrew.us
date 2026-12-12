@@ -178,6 +178,42 @@ dlPng.addEventListener('click', async () => {
   cv.toBlob((blob) => save(blob, fileName('png')), 'image/png');
 });
 
+// ---------- Turnstile: Cloudflare's free "are you a person?" check ----------
+// Invisible for most people; a small box only appears if Cloudflare isn't sure.
+// On localhost it uses Cloudflare's always-pass test key.
+const TURNSTILE_KEY = /^(localhost|127\.0\.0\.1)$/.test(location.hostname)
+  ? '1x00000000000000000000AA' : '0x4AAAAAAGsa3oW4PuU9qQl7';
+let turnstileLoading = null;
+function loadTurnstile() {
+  turnstileLoading ||= new Promise((ok, fail) => {
+    window.onTurnstileLoad = ok;
+    const s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onTurnstileLoad';
+    s.async = true;
+    s.onerror = () => { turnstileLoading = null; fail(new Error("Couldn't load the robot check. Check your connection.")); };
+    document.head.appendChild(s);
+  });
+  return turnstileLoading;
+}
+async function humanPass() {
+  await loadTurnstile();
+  let box = document.getElementById('turnstile-box');
+  if (!box) {
+    box = document.createElement('div');
+    box.id = 'turnstile-box';
+    box.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:1000';
+    document.body.appendChild(box);
+  }
+  return new Promise((ok, fail) => {
+    const id = window.turnstile.render(box, {
+      sitekey: TURNSTILE_KEY,
+      appearance: 'interaction-only',
+      callback: (token) => { ok(token); setTimeout(() => window.turnstile.remove(id), 0); },
+      'error-callback': () => { window.turnstile.remove(id); fail(new Error("The robot check didn't work. Please try again.")); },
+    });
+  });
+}
+
 // ---------- reading the person's own website ----------
 async function readSiteTheme(url) {
   if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname)) {
@@ -193,7 +229,7 @@ async function readSiteTheme(url) {
     };
     return readSite(page.headers.get('x-final-url') || url, await page.text(), get);
   }
-  const res = await fetch('/api/site-theme?url=' + encodeURIComponent(url));
+  const res = await fetch('/api/site-theme?url=' + encodeURIComponent(url), { headers: { 'X-Turnstile-Token': await humanPass() } });
   const data = await res.json().catch(() => ({ error: "We couldn't read that website." }));
   if (!res.ok || data.error) throw new Error(data.error || "We couldn't read that website.");
   return data;
